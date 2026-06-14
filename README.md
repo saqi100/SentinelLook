@@ -1,6 +1,6 @@
-# SentinelLook
+# data-shield-mvp
 
-Website vulnerability + **exploited-in-the-wild** + data-protection signal scanner. MVP.
+Website vulnerability + **exploited-in-the-wild** + data-protection signal scanner.
 
 You give it a URL you own or are authorized to assess. It runs **passive** checks server-side
 and returns a structured report: TLS, security headers, cookie flags, detected software (mapped to
