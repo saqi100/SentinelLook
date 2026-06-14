@@ -1,0 +1,18 @@
+# Render deploy config. Create the service from this file: Render → New → Blueprint → pick the repo.
+services:
+  - type: web
+    name: sentinellook
+    runtime: node
+    plan: free                # bump to "starter" ($7/mo) for always-on (free sleeps after 15m idle)
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: PORT
+        value: "3000"
+      # Comma-separated API keys for /api/v1. Set the real value in the dashboard (secret).
+      - key: SENTINELLOOK_API_KEYS
+        sync: false

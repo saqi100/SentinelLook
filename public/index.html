@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SentinelLook — website security &amp; compliance scan</title>
+<!-- Tailwind + lucide are vendored locally (no runtime CDN dependency) -->
+<script src="/vendor/tailwind.js"></script>
+<script src="/vendor/lucide.min.js"></script>
+<script src="/vendor/jspdf.umd.min.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  html { scroll-behavior: smooth; }
+  body { background:#020617; }
+  /* live background: drifting aurora mesh (-3) < particle canvas (-2) < grid (-1) < content */
+  #bg-aurora{
+    position:fixed; inset:-25%; z-index:-3; pointer-events:none;
+    filter:blur(46px); opacity:.65;
+    background:
+      radial-gradient(30rem 22rem at 20% 25%, rgba(34,211,238,.18), transparent 60%),
+      radial-gradient(28rem 20rem at 80% 18%, rgba(139,92,246,.17), transparent 60%),
+      radial-gradient(26rem 20rem at 62% 82%, rgba(56,189,248,.13), transparent 60%);
+    animation: drift 26s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  @keyframes drift{
+    0%  { transform: translate3d(-3%,-2%,0) scale(1); }
+    50% { transform: translate3d(3%, 2%,0) scale(1.08); }
+    100%{ transform: translate3d(-2%, 3%,0) scale(1.04); }
+  }
+  #bg-canvas{ position:fixed; inset:0; z-index:-2; pointer-events:none; }
+  /* faint grid overlay */
+  .grid-bg::before{
+    content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background-image:
+      linear-gradient(to right, rgba(148,163,184,.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148,163,184,.05) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 30%, transparent 75%);
+  }
+  @media (prefers-reduced-motion: reduce){ #bg-aurora{ animation:none } }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .glass { background: rgba(15,23,42,.55); backdrop-filter: blur(10px); }
+  #scanBtn:enabled { box-shadow: 0 0 0 1px rgba(34,211,238,.25), 0 8px 30px -8px rgba(34,211,238,.55); }
+  @keyframes floaty { 0%,100%{ transform:translateY(0) } 50%{ transform:translateY(-4px) } }
+  .floaty { animation: floaty 4s ease-in-out infinite; }
+  @keyframes pulseRing { 0%{ box-shadow:0 0 0 0 rgba(34,211,238,.45) } 100%{ box-shadow:0 0 0 10px rgba(34,211,238,0) } }
+  .pulse-ring { animation: pulseRing 1.8s ease-out infinite; }
+  .fade-in { animation: fadeIn .4s ease both; }
+  @keyframes fadeIn { from{ opacity:0; transform:translateY(6px) } to{ opacity:1; transform:none } }
+  /* nicer checkbox-driven gate */
+  #gate { transition: border-color .2s, background-color .2s, box-shadow .2s; }
+  #consent:checked ~ #gateMeta #gateState { color:#34d399; }
+</style>
+</head>
+<body class="text-slate-200 grid-bg">
+<div id="bg-aurora"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+
+  <!-- nav -->
+  <header class="flex items-center gap-3">
+    <div class="relative">
+      <div class="absolute inset-0 blur-md bg-cyan-500/30 rounded-xl"></div>
+      <div class="relative w-10 h-10 rounded-xl bg-linear-to-br from-cyan-400/20 to-violet-500/20 ring-1 ring-cyan-400/30 grid place-items-center floaty">
+        <i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i>
+      </div>
+    </div>
+    <div class="leading-tight">
+      <div class="font-semibold tracking-tight text-slate-100">SentinelLook</div>
+      <div class="text-[11px] text-slate-500 mono -mt-0.5">vuln intel · exploited-in-wild · compliance</div>
+    </div>
+    <div class="ml-auto flex items-center gap-2 text-[11px] mono">
+      <span id="healthPill" class="inline-flex items-center gap-1.5 rounded-full border border-slate-700/70 glass px-2.5 py-1 text-slate-400" title="Status of the SentinelLook scan server.">
+        <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> Server Status…
+      </span>
+    </div>
+  </header>
+
+  <!-- hero -->
+  <section class="mt-12 sm:mt-16 text-center max-w-3xl mx-auto">
+    <div class="inline-flex items-center gap-2 rounded-full border border-cyan-400/20 bg-cyan-400/5 px-3 py-1 text-[11px] mono text-cyan-300/90 mb-5">
+      <i data-lucide="radio" class="w-3.5 h-3.5"></i> Cross-references the CISA KEV catalog
+    </div>
+    <h1 class="text-3xl sm:text-5xl font-semibold tracking-tight text-slate-50">
+      See your site the way an<br class="hidden sm:block" />
+      <span class="bg-linear-to-r from-cyan-300 via-sky-300 to-violet-300 bg-clip-text text-transparent">attacker</span> would.
+    </h1>
+    <p class="text-sm sm:text-base text-slate-400 mt-4 max-w-xl mx-auto leading-relaxed">
+      A passive scan of TLS, security headers, cookies and detected software — mapped to known CVEs,
+      flagged when they're <span class="text-amber-300">exploited in the wild</span>, with data-protection signals on top.
+    </p>
+  </section>
+
+  <!-- scan console -->
+  <section class="mt-10 rounded-2xl border border-slate-800 glass p-5 sm:p-6 shadow-2xl shadow-black/40 fade-in">
+    <div class="flex items-center gap-2 mb-4">
+      <i data-lucide="scan-line" class="w-4 h-4 text-cyan-300"></i>
+      <h2 class="text-sm font-semibold text-slate-100 tracking-tight">Scan a website</h2>
+    </div>
+
+    <!-- url -->
+    <label class="block text-[11px] uppercase tracking-wide text-slate-500 mono mb-1.5">Target URL</label>
+    <div class="relative">
+      <i data-lucide="globe" class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+      <input id="url" placeholder="example.com" autocomplete="off" spellcheck="false"
+        class="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition" />
+    </div>
+
+    <!-- authorization gate -->
+    <div id="gate" class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[.06] p-3.5">
+      <label class="flex items-start gap-3 cursor-pointer select-none">
+        <input id="consent" type="checkbox" class="mt-0.5 w-4 h-4 accent-cyan-500 shrink-0" />
+        <span class="text-xs text-slate-300 leading-relaxed">
+          <span class="font-medium text-amber-200/90 inline-flex items-center gap-1">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i> Authorization required
+          </span><br />
+          I confirm I own, or am explicitly authorized to assess, this website. Scanning systems
+          without authorization is prohibited and may be unlawful.
+        </span>
+      </label>
+      <div id="gateMeta" class="mt-2.5 pl-7 text-[11px] mono text-slate-500">
+        Scan button unlocks once confirmed · <span id="gateState" class="text-amber-300">locked</span>
+      </div>
+    </div>
+
+    <!-- actions -->
+    <div class="flex flex-wrap items-center gap-2.5 mt-4">
+      <button id="scanBtn" onclick="runScan('standard')" disabled
+        class="group inline-flex items-center gap-2 bg-linear-to-r from-cyan-400 to-sky-500 text-slate-950 font-semibold text-sm px-5 py-2.5 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed enabled:hover:from-cyan-300 enabled:hover:to-sky-400 transition-all">
+        <i data-lucide="search" class="w-4 h-4"></i> Run scan
+      </button>
+      <button id="deepBtn" onclick="runScan('deep')" disabled title="Crawls several same-origin pages and aggregates detected components, cookies and known CVEs across all of them. Passive — GET requests only."
+        class="inline-flex items-center gap-2 border border-cyan-500/40 text-cyan-200 text-sm px-4 py-2.5 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed enabled:hover:border-cyan-400 enabled:hover:bg-cyan-500/10 transition-colors">
+        <i data-lucide="radar" class="w-4 h-4"></i> Deep scan
+      </button>
+      <span id="lockHint" class="text-[11px] mono text-slate-500 inline-flex items-center gap-1.5">
+        <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i> tick the box to enable
+      </span>
+    </div>
+    <p class="text-[11px] text-slate-500 mt-2.5 pl-0.5">
+      <span class="text-slate-400">Run scan</span> checks a single page ·
+      <span class="text-cyan-300/90">Deep scan</span> crawls up to 5 more same-origin pages for wider CVE coverage (slower).
+    </p>
+  </section>
+
+  <!-- trust strip -->
+  <section class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div class="rounded-xl border border-slate-800 glass p-3.5 flex items-start gap-3">
+      <i data-lucide="radio" class="w-4 h-4 text-amber-300 mt-0.5"></i>
+      <div><div class="text-xs font-medium text-slate-200">Exploited-in-wild</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">CVEs cross-checked against the CISA KEV catalog.</div></div>
+    </div>
+    <div class="rounded-xl border border-slate-800 glass p-3.5 flex items-start gap-3">
+      <i data-lucide="eye-off" class="w-4 h-4 text-cyan-300 mt-0.5"></i>
+      <div><div class="text-xs font-medium text-slate-200">Passive &amp; private</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">Single-page checks. Results aren't stored server-side.</div></div>
+    </div>
+    <div class="rounded-xl border border-slate-800 glass p-3.5 flex items-start gap-3">
+      <i data-lucide="scale" class="w-4 h-4 text-violet-300 mt-0.5"></i>
+      <div><div class="text-xs font-medium text-slate-200">Compliance signals</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">Indicative GDPR / CCPA / DPDP markers — not legal advice.</div></div>
+    </div>
+  </section>
+
+  <div id="error" class="hidden mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200 flex items-start gap-2">
+    <i data-lucide="alert-triangle" class="w-4 h-4 mt-0.5 shrink-0"></i><span id="errorMsg"></span>
+  </div>
+  <div id="results" class="mt-6 space-y-4"></div>
+
+  <!-- monitor / scheduled re-scan (beta) -->
+  <section class="mt-6 rounded-2xl border border-slate-800 glass p-5">
+    <div class="flex items-center gap-2 mb-1">
+      <i data-lucide="bell" class="w-4 h-4 text-cyan-300"></i>
+      <h2 class="text-sm font-semibold text-slate-100 tracking-tight">Monitor this site</h2>
+      <span class="text-[10px] mono px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300">beta</span>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">Schedule recurring re-scans. Email alerts are coming soon — nothing is emailed yet.</p>
+    <div class="flex flex-col sm:flex-row gap-2.5">
+      <input id="monEmail" type="email" placeholder="you@example.com"
+        class="flex-1 bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition" />
+      <select id="monFreq" class="bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-cyan-500">
+        <option value="1">Daily</option>
+        <option value="7" selected>Weekly</option>
+        <option value="30">Monthly</option>
+      </select>
+      <button onclick="submitMonitor(this)" class="inline-flex items-center justify-center gap-2 border border-cyan-500/40 text-cyan-200 text-sm px-4 py-2.5 rounded-xl hover:border-cyan-400 hover:bg-cyan-500/10 transition-colors">
+        <i data-lucide="bell-plus" class="w-4 h-4"></i> Schedule
+      </button>
+    </div>
+    <div id="monMsg" class="hidden mt-3 text-xs"></div>
+  </section>
+
+  <!-- footer -->
+  <footer class="border-t border-slate-800 mt-12 pt-5 text-xs text-slate-500 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <span class="mono text-slate-600">SentinelLook · MVP</span>
+    <a class="hover:text-slate-300 transition-colors" href="/legal/01-privacy-policy.md">Privacy</a>
+    <a class="hover:text-slate-300 transition-colors" href="/legal/02-terms-of-service.md">Terms</a>
+    <a class="hover:text-slate-300 transition-colors" href="/legal/03-acceptable-use-policy.md">Acceptable Use</a>
+    <a class="hover:text-slate-300 transition-colors" href="/legal/04-fair-usage-policy.md">Fair Usage</a>
+    <a id="howLink" class="hover:text-cyan-300 transition-colors cursor-pointer inline-flex items-center gap-1" onclick="toggleOverview(event)">
+      <i data-lucide="circle-help" class="w-3.5 h-3.5"></i> How it works
+    </a>
+    <span class="ml-auto text-slate-600">Identifies potential issues — not a certification.</span>
+  </footer>
+
+  <!-- how-it-works overview (rendered in-page, toggled from the footer) -->
+  <section id="overview" class="hidden mt-6 rounded-2xl border border-slate-800 glass p-5 sm:p-6 fade-in">
+    <div class="flex items-center justify-between gap-3 mb-4">
+      <h2 class="text-base font-semibold text-slate-100 tracking-tight inline-flex items-center gap-2">
+        <i data-lucide="circle-help" class="w-4 h-4 text-cyan-300"></i> How SentinelLook works
+      </h2>
+      <button onclick="toggleOverview(event)" class="text-slate-500 hover:text-slate-300 transition-colors inline-flex items-center gap-1 text-xs"><i data-lucide="x" class="w-4 h-4"></i> Close</button>
+    </div>
+
+    <p class="text-sm text-slate-400 leading-relaxed">
+      SentinelLook is a <span class="text-slate-200">passive</span> security &amp; data-protection scanner. You give it a URL
+      you're authorized to assess; it fetches the page server-side and reports what it can observe — without attacking,
+      fuzzing, or logging in. It never sends payloads or probes beyond a normal page request.
+    </p>
+    <p class="text-xs text-slate-500 leading-relaxed mt-2">
+      <span class="text-slate-400">Run scan</span> checks the single page you submit.
+      <span class="text-cyan-300/90">Deep scan</span> additionally crawls up to 5 more <span class="text-slate-300">same-origin</span>
+      pages (passive GETs only, never off-site) and aggregates detected components, cookies and known CVEs across all of them,
+      plus a check for common well-known files (robots.txt, sitemap.xml, security.txt).
+    </p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-3.5">
+        <div class="text-xs font-medium text-slate-200 mb-2 inline-flex items-center gap-1.5"><i data-lucide="list-ordered" class="w-3.5 h-3.5 text-cyan-300"></i> The scan, step by step</div>
+        <ol class="text-xs text-slate-400 space-y-1.5 list-decimal pl-4 leading-relaxed">
+          <li>You confirm authorization (the gate) and submit a URL.</li>
+          <li>The server fetches the page once over HTTPS, capturing the TLS certificate, response headers and cookies.</li>
+          <li>It fingerprints the stack and any versioned libraries on the page.</li>
+          <li>Versioned components are looked up in <span class="text-slate-300">OSV</span> for known CVEs.</li>
+          <li>Each CVE is cross-checked against the <span class="text-slate-300">CISA KEV</span> catalog to flag active exploitation.</li>
+          <li>Headers, cookies and page signals are mapped to security &amp; data-protection findings.</li>
+        </ol>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-3.5">
+        <div class="text-xs font-medium text-slate-200 mb-2 inline-flex items-center gap-1.5"><i data-lucide="database" class="w-3.5 h-3.5 text-violet-300"></i> Where the data comes from</div>
+        <ul class="text-xs text-slate-400 space-y-1.5 leading-relaxed">
+          <li><span class="text-slate-300">OSV.dev</span> — open-source vulnerability database (CVE matching).</li>
+          <li><span class="text-slate-300">CISA KEV</span> — known-exploited-vulnerabilities catalog.</li>
+          <li><span class="text-slate-300">The target's own response</span> — TLS handshake, HTTP headers, Set-Cookie, page HTML.</li>
+          <li>Data-protection signals reference GDPR / CCPA / DPDP controls (indicative, not legal advice).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/[.06] p-3.5">
+        <div class="text-xs font-medium text-emerald-300 mb-1 inline-flex items-center gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Privacy</div>
+        <p class="text-xs text-slate-400 leading-relaxed">Results are returned to your browser and not persisted on our servers. The report auto-deletes client-side, and you can erase it instantly. See the <a href="/legal/01-privacy-policy.md" class="text-cyan-300 hover:text-cyan-200">privacy &amp; retention policy</a>.</p>
+      </div>
+      <div class="rounded-xl border border-amber-500/20 bg-amber-500/[.06] p-3.5">
+        <div class="text-xs font-medium text-amber-300 mb-1 inline-flex items-center gap-1.5"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> What it is not</div>
+        <p class="text-xs text-slate-400 leading-relaxed">Not a full security audit or a legal-compliance certification. It checks one page for <span class="text-slate-300">known</span> issues only — a clean result is not proof a site is secure. Verify findings before acting.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const consent = document.getElementById('consent');
+const scanBtn = document.getElementById('scanBtn');
+const deepBtn = document.getElementById('deepBtn');
+const urlIn = document.getElementById('url');
+const gate = document.getElementById('gate');
+const gateState = document.getElementById('gateState');
+const lockHint = document.getElementById('lockHint');
+
+function syncGate(){
+  const on = consent.checked;
+  scanBtn.disabled = !on;
+  deepBtn.disabled = !on;
+  gateState.textContent = on ? 'unlocked' : 'locked';
+  gateState.className = on ? 'text-emerald-300' : 'text-amber-300';
+  gate.classList.toggle('border-amber-500/30', !on);
+  gate.classList.toggle('bg-amber-500/[.06]', !on);
+  gate.classList.toggle('border-cyan-500/40', on);
+  gate.classList.toggle('bg-cyan-500/[.06]', on);
+  lockHint.classList.toggle('hidden', on);
+}
+consent.addEventListener('change', syncGate);
+syncGate();
+
+// Enter-to-scan once authorized
+urlIn.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && consent.checked && !scanBtn.disabled) runScan('standard');
+});
+
+// server-health pill — reflects the backend /api/health check (is the scan server reachable?)
+(async () => {
+  const pill = document.getElementById('healthPill');
+  try {
+    const r = await fetch('/api/health'); const j = await r.json();
+    if (j.ok) {
+      pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-ring"></span> Server Status: Active';
+      pill.title = 'The scan server responded to /api/health — it is running and ready to scan.';
+    } else throw 0;
+  } catch {
+    pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-red-400"></span> Server Status: Down';
+    pill.title = 'The scan server did not respond to /api/health — scanning is unavailable.';
+  }
+})();
+
+// toggle the in-page "How it works" overview (renders below, no new tab)
+function toggleOverview(e){
+  if(e) e.preventDefault();
+  const o = document.getElementById('overview');
+  o.classList.toggle('hidden');
+  if(!o.classList.contains('hidden')){
+    lucide.createIcons();
+    o.scrollIntoView({ behavior:'smooth', block:'start' });
+  }
+}
+
+let countdownTimer = null;
+let loaderTimer = null;
+const SEV = {
+  CRITICAL:['#fca5a5','rgba(239,68,68,.15)','rgba(239,68,68,.4)'],
+  HIGH:['#fdba74','rgba(249,115,22,.15)','rgba(249,115,22,.4)'],
+  MEDIUM:['#fde68a','rgba(251,191,36,.15)','rgba(251,191,36,.4)'],
+  LOW:['#6ee7b7','rgba(16,185,129,.15)','rgba(16,185,129,.4)'],
+  UNKNOWN:['#cbd5e1','rgba(100,116,139,.15)','rgba(100,116,139,.4)'],
+};
+
+function showError(msg){
+  document.getElementById('errorMsg').textContent = msg;
+  const e = document.getElementById('error');
+  e.classList.remove('hidden');
+  lucide.createIcons();
+}
+function clearResults(){
+  document.getElementById('results').innerHTML='';
+  if(countdownTimer) clearInterval(countdownTimer);
+  if(loaderTimer) clearInterval(loaderTimer);
+}
+
+function showLoading(deep){
+  const steps = deep
+    ? ['Fetching landing page…','Crawling same-origin pages…','Inspecting headers & cookies…','Fingerprinting tech…','Looking up CVEs (OSV)…','Cross-checking CISA KEV…','Checking SPF/DKIM/DMARC…','Scoring posture…']
+    : ['Fetching page…','Inspecting headers & cookies…','Fingerprinting tech…','Looking up CVEs (OSV)…','Cross-checking CISA KEV…','Scoring posture…'];
+  const res = document.getElementById('results');
+  res.innerHTML = `<div class="rounded-2xl border border-slate-800 glass p-8 fade-in flex flex-col items-center text-center">
+    <div class="relative w-16 h-16 mb-4">
+      <div class="absolute inset-0 rounded-full border-2 border-slate-700"></div>
+      <div class="absolute inset-0 rounded-full border-2 border-transparent border-t-cyan-400 animate-spin"></div>
+      <i data-lucide="radar" class="w-6 h-6 text-cyan-300 absolute inset-0 m-auto"></i>
+    </div>
+    <div class="text-sm font-medium text-slate-200">${deep?'Deep scanning':'Scanning'} <span class="mono text-cyan-200">${esc(urlIn.value||'')}</span></div>
+    <div id="loadStep" class="text-xs text-cyan-300/80 mono mt-1 h-4">${steps[0]}</div>
+    <div class="w-full max-w-xs h-1 bg-slate-800 rounded-full mt-4 overflow-hidden"><div id="loadBar" class="h-full bg-linear-to-r from-cyan-400 to-violet-400" style="width:6%;transition:width .4s"></div></div>
+  </div>`;
+  lucide.createIcons();
+  let i = 0;
+  if(loaderTimer) clearInterval(loaderTimer);
+  loaderTimer = setInterval(() => {
+    const stepEl = document.getElementById('loadStep'), bar = document.getElementById('loadBar');
+    if(!stepEl){ clearInterval(loaderTimer); return; }
+    i++;
+    stepEl.textContent = steps[Math.min(i, steps.length-1)];
+    if(bar) bar.style.width = Math.min(95, 6 + (i/steps.length)*94) + '%';
+  }, 450);
+}
+
+async function runScan(mode){
+  const deep = mode === 'deep';
+  document.getElementById('error').classList.add('hidden');
+  clearResults();
+  const btn = deep ? deepBtn : scanBtn;
+  scanBtn.disabled = true; deepBtn.disabled = true;
+  btn.innerHTML = deep
+    ? '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Deep scanning…'
+    : '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Scanning…';
+  lucide.createIcons();
+  showLoading(deep);
+  const t0 = Date.now();
+  try{
+    const res=await fetch('/api/scan',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ url:urlIn.value, authorized:true, deep })
+    });
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||'Scan failed.');
+    const wait = 3000 - (Date.now() - t0);   // keep loader visible at least 3s
+    if(wait > 0) await new Promise(r => setTimeout(r, wait));
+    if(loaderTimer) clearInterval(loaderTimer);
+    render(data);
+  }catch(e){ clearResults(); showError(e.message); }
+  finally{
+    scanBtn.disabled = !consent.checked; deepBtn.disabled = !consent.checked;
+    scanBtn.innerHTML='<i data-lucide="search" class="w-4 h-4"></i> Run scan';
+    deepBtn.innerHTML='<i data-lucide="radar" class="w-4 h-4"></i> Deep scan';
+    lucide.createIcons();
+  }
+}
+
+function sevChip(sev){
+  const [c,bg,bd]=SEV[sev]||SEV.UNKNOWN;
+  return `<span class="text-[11px] mono px-2 py-0.5 rounded border" style="color:${c};background:${bg};border-color:${bd}">${sev}</span>`;
+}
+function statusDot(s){
+  const c = s==='pass'?'#34d399':s==='warn'?'#fbbf24':'#f87171';
+  return `<span style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${c};box-shadow:0 0 8px ${c}66"></span>`;
+}
+// escape third-party text (page content, OSV summaries, headers) before injecting as HTML
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function hostOf(u){ try { return new URL(u).hostname.replace(/^www\./,''); } catch { return 'link'; } }
+function srcBadge(label, href){
+  const body = href
+    ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="hover:text-cyan-300 transition-colors">${esc(label)}</a>`
+    : esc(label);
+  return `<span class="text-[10px] mono px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/60 text-slate-400 inline-flex items-center gap-1">${body}</span>`;
+}
+// where each finding type comes from (what SentinelLook observed to produce it)
+function findingSource(type){
+  if(type==='cookie') return 'Set-Cookie header';
+  if(type==='info-disclosure') return 'HTTP response headers';
+  return 'HTTP response headers';
+}
+function gradeColor(g){ return ({'A+':'#34d399','A':'#34d399','B':'#a3e635','C':'#fbbf24','D':'#fb923c','F':'#f87171'})[g] || '#cbd5e1'; }
+
+function copyBadge(btn){
+  const code = document.getElementById('badgeMd');
+  const text = code ? code.textContent : '';
+  const done = () => { if(btn){ const o=btn.innerHTML; btn.innerHTML='<i data-lucide="check" class="w-3.5 h-3.5"></i> Copied'; lucide.createIcons(); setTimeout(()=>{ btn.innerHTML=o; lucide.createIcons(); },1500); } };
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(done); }
+  else { try{ const r=document.createRange(); r.selectNode(code); const s=getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); }catch{} done(); }
+}
+
+async function submitMonitor(btn){
+  const msg = document.getElementById('monMsg');
+  const email = document.getElementById('monEmail').value.trim();
+  const frequencyDays = Number(document.getElementById('monFreq').value) || 7;
+  const url = (urlIn.value || (lastReport && lastReport.target) || '').trim();
+  const show = (txt, ok) => { msg.className = 'mt-3 text-xs ' + (ok ? 'text-emerald-300' : 'text-amber-300'); msg.textContent = txt; msg.classList.remove('hidden'); };
+  if(!url){ show('Enter a URL above first.', false); return; }
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ show('Enter a valid email.', false); return; }
+  btn.disabled = true;
+  try{
+    const res = await fetch('/api/monitor', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url, email, frequencyDays }) });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error || 'Could not schedule.');
+    const every = frequencyDays===1?'daily':frequencyDays===7?'weekly':'every '+frequencyDays+' days';
+    show(`Scheduled ${every} re-scan of ${data.job.url}. Next: ${new Date(data.job.nextScan).toLocaleDateString()}. Beta — no emails sent yet.`, true);
+  }catch(e){ show(e.message, false); }
+  finally{ btn.disabled = false; }
+}
+
+// Generate a standalone, self-contained HTML report (downloads as a file).
+let lastReport = null;
+function downloadReport(){
+  const d = lastReport; if(!d) return;
+  const p = d.posture || {};
+  let host = 'report';
+  try { host = new URL(d.target).host.replace(/[^a-z0-9.\-]/gi,'_'); } catch {}
+  const when = d.scannedAt ? new Date(d.scannedAt) : new Date();
+  const gc = gradeColor(p.grade);
+  const sevc = s => ({CRITICAL:'#dc2626',HIGH:'#ea580c',MEDIUM:'#d97706',LOW:'#059669',UNKNOWN:'#64748b'}[s]||'#64748b');
+  const allFindings = [...(d.findings||[]), ...((d.cookies&&d.cookies.findings)||[])];
+  const map = (arr, f) => (arr||[]).map(f).join('');
+  const doc =
+`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SentinelLook report — ${esc(host)}</title>
+<style>
+ body{font-family:system-ui,'Segoe UI',Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 18px;color:#0f172a;line-height:1.5}
+ h1{font-size:20px;margin:0} h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#475569;border-bottom:1px solid #e2e8f0;padding-bottom:5px;margin:26px 0 10px}
+ .muted{color:#64748b;font-size:12px} .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+ .grade{display:inline-flex;align-items:center;gap:16px;margin:14px 0;padding:14px 20px;border:1px solid #e2e8f0;border-radius:12px}
+ .grade .g{font-size:42px;font-weight:800;color:${gc};line-height:1}
+ .chip{display:inline-block;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;padding:1px 7px;margin:2px 2px 0 0;color:#475569}
+ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px} td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #eef2f7;vertical-align:top}
+ th{color:#64748b;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+ .sev{font-weight:700;font-size:10px;padding:2px 6px;border-radius:5px;color:#fff} .fix{color:#047857} a{color:#0369a1}
+</style></head><body>
+ <h1>SentinelLook — Security Report</h1>
+ <div class="muted">Target: <span class="mono">${esc(d.target)}</span> &middot; ${esc(d.mode||'standard')} scan &middot; ${esc(when.toLocaleString())}</div>
+ ${d.contentWarning?`<div style="margin-top:10px;padding:10px 12px;border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;font-size:12px;color:#92400e"><b>Heads up:</b> the target returned ${esc(d.contentWarning)}, not its normal page (many sites block automated scanners by user-agent). Content-based checks may be unreliable; TLS and HTTP-header findings are still accurate.</div>`:''}
+ <div class="grade"><div class="g">${esc(p.grade||'—')}</div><div><div style="font-size:18px;font-weight:700">${p.score!=null?p.score+' / 100':'—'}${p.label?' <span style="font-size:12px;font-weight:700;color:'+gc+'">· '+esc(p.label)+'</span>':''}</div><div class="muted">Security posture</div></div></div>
+ <div class="muted">${esc(p.rationale||'')}</div>
+ ${(p.deductions||[]).length?`<h2>Score deductions (each traces to a finding)</h2><table><tr><th>Deduction</th><th>Finding</th><th>Points</th></tr>${map(p.deductions,b=>`<tr><td>${esc(b.reason)}</td><td class="mono">${esc(b.finding||'—')}</td><td>${esc(String(b.points))}</td></tr>`)}</table>`:''}
+ ${(d.redirects||[]).length?`<h2>Redirect chain</h2><ol class="mono" style="font-size:12px">${map(d.redirects,h=>`<li>[${esc(String(h.status))}] ${esc(h.url)}</li>`)}</ol>`:''}
+ ${d.mode==='deep'&&(d.pagesScanned||[]).length?`<h2>Pages crawled (${d.pagesScanned.length})</h2><ul class="mono" style="font-size:12px">${map(d.pagesScanned,p=>`<li>[${esc(String(p.status))}] ${esc(p.url)}</li>`)}</ul>`:''}
+ <h2>TLS</h2><div class="mono" style="font-size:12px">${d.tls?`${esc(d.tls.issuer||'?')} &middot; ${esc(d.tls.protocol||'')} &middot; expires ${esc(d.tls.validTo||'?')}`:'No TLS certificate (not HTTPS).'}</div>
+ <h2>Known vulnerabilities (${(d.vulnerabilities||[]).length})</h2>
+ ${(d.vulnerabilities||[]).length?`<table><tr><th>Severity</th><th>Component</th><th>CVE</th><th>Summary</th><th>Remediation</th></tr>${map(d.vulnerabilities,v=>`<tr><td><span class="sev" style="background:${sevc(v.severity)}">${esc(v.severity)}</span>${v.exploited===true?' <span class="chip" style="color:#b45309;border-color:#f59e0b">KEV</span>':''}</td><td class="mono">${esc(v.component||'')}</td><td class="mono">${esc((v.cves||[]).join(' ')||v.id||'')}</td><td>${esc(v.summary||'')}</td><td class="fix">${v.fixed&&v.fixed.length?'Upgrade to '+esc(v.fixed.join(' / '))+' or later':'See vendor advisory'}</td></tr>`)}</table>`:'<div class="muted">No known CVEs matched the detected components.</div>'}
+ <h2>Configuration findings (${allFindings.length})</h2>
+ ${allFindings.length?`<table><tr><th>Severity</th><th>Finding</th><th>Recommended fix</th></tr>${map(allFindings,f=>`<tr><td><span class="sev" style="background:${sevc(f.severity)}">${esc(f.severity)}</span></td><td>${esc(f.title)}</td><td class="fix">${esc(f.detail)}</td></tr>`)}</table>`:'<div class="muted">None.</div>'}
+ <h2>Detected technologies</h2><div>${(d.technologies||[]).map(t=>`<span class="chip">${esc(t.name)}${t.version?' '+esc(t.version):''}</span>`).join('')||'<span class="muted">None detected.</span>'}</div>
+ <h2>Email security (SPF / DKIM / DMARC)</h2>
+ ${d.email?`<table><tr><th>Mechanism</th><th>Status</th><th>Detail</th></tr>
+  <tr><td>SPF</td><td>${d.email.spf.present?'PASS':(d.email.available?'FAIL':'UNKNOWN')}</td><td class="muted">${esc(d.email.spf.record||'no v=spf1 record')}</td></tr>
+  <tr><td>DMARC</td><td>${d.email.dmarc.present?'PASS':(d.email.available?'FAIL':'UNKNOWN')}</td><td class="muted">${esc(d.email.dmarc.record||'no v=DMARC1 record')}</td></tr>
+  <tr><td>DKIM</td><td>${d.email.dkim.found.length?'FOUND':'NONE'}</td><td class="muted">${esc(d.email.dkim.found.join(', ')||('checked: '+(d.email.dkim.checked||[]).join(', ')))}</td></tr>
+  </table>`:'<div class="muted">Not checked.</div>'}
+ <h2>Data-protection &amp; framework signals</h2>
+ <table><tr><th>Status</th><th>Control</th><th>Detail</th></tr>${map(d.compliance,c=>`<tr><td>${esc((c.status||'').toUpperCase())}</td><td>${esc(c.control)}</td><td class="muted">${esc(c.detail)}</td></tr>`)}</table>
+ <p class="muted" style="margin-top:28px;border-top:1px solid #e2e8f0;padding-top:12px">Passive checks aggregating OSV and the CISA KEV catalog. The score is an indicative posture heuristic — not a security audit or a legal-compliance certification. Verify findings before acting. Generated by SentinelLook.</p>
+</body></html>`;
+  const blob = new Blob([doc], { type: 'text/html' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `sentinellook-report-${host}-${when.toISOString().slice(0,10)}.html`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// Client-side PDF (vendored jsPDF, manual text rendering — no autotable).
+function downloadPdf(){
+  const d = lastReport; if(!d) return;
+  const JS = window.jspdf && window.jspdf.jsPDF;
+  if(!JS){ showError('PDF library failed to load.'); return; }
+  const p = d.posture || {};
+  const doc = new JS({ unit:'pt', format:'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
+  let y = M;
+  function hex(c){ const m=/^#?([0-9a-f]{6})$/i.exec(c||''); return m?[parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),parseInt(m[1].slice(4,6),16)]:[100,116,139]; }
+  function need(h){ if(y+h > H-44){ doc.addPage(); y=M; } }
+  function h2(t){ need(30); y+=6; doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(30); doc.text(t,M,y); y+=5; doc.setDrawColor(220); doc.line(M,y,W-M,y); y+=14; }
+  function line(t){ doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(60); const rows=doc.splitTextToSize(t, W-M*2); for(const r of rows){ need(13); doc.text(r,M,y); y+=13; } }
+  // header
+  doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.setTextColor(15,23,42); doc.text('SentinelLook — Security Report', M, y); y+=20;
+  doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(110);
+  doc.text('Target: ' + String(d.target||''), M, y); y+=12;
+  doc.text(String(d.mode||'standard') + ' scan  ·  ' + new Date(d.scannedAt||Date.now()).toLocaleString(), M, y); y+=18;
+  // grade card
+  const gcc = hex(gradeColor(p.grade));
+  doc.setDrawColor(gcc[0],gcc[1],gcc[2]); doc.setLineWidth(1); doc.roundedRect(M,y,200,64,6,6);
+  doc.setFont('helvetica','bold'); doc.setFontSize(36); doc.setTextColor(gcc[0],gcc[1],gcc[2]); doc.text(String(p.grade||'—'), M+16, y+44);
+  doc.setFontSize(13); doc.setTextColor(40); doc.text((p.score!=null?p.score+' / 100':'—'), M+74, y+30);
+  doc.setFontSize(10); doc.setTextColor(90); doc.text(String(p.label||''), M+74, y+48);
+  doc.setFontSize(10); doc.setTextColor(90); doc.text(String(p.label||''), M+74, y+48);
+  if(p.rationale){ doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(120); const rr=doc.splitTextToSize(p.rationale, W-M*2-210); doc.text(rr, M+212, y+16); doc.setFont('helvetica','normal'); }
+  y += 80;
+  // content warning
+  if(d.contentWarning){ doc.setFont('helvetica','italic'); doc.setFontSize(9); doc.setTextColor(180,83,9);
+    const rows=doc.splitTextToSize('Heads up: target returned ' + d.contentWarning + ', not its normal page — many sites block automated scanners by user-agent. Content-based checks may be unreliable; TLS and HTTP-header findings are still accurate.', W-M*2);
+    for(const r of rows){ need(12); doc.text(r,M,y); y+=12; } y+=4; doc.setFont('helvetica','normal'); }
+  // summary
+  const crit=(d.vulnerabilities||[]).filter(v=>v.severity==='CRITICAL').length;
+  const high=(d.vulnerabilities||[]).filter(v=>v.severity==='HIGH').length;
+  const expl=(d.vulnerabilities||[]).filter(v=>v.exploited===true).length;
+  const allF=[...(d.findings||[]), ...((d.cookies&&d.cookies.findings)||[])];
+  h2('Summary');
+  line(`Findings: ${allF.length}    Critical CVEs: ${crit}    High: ${high}    Exploited-in-wild (KEV): ${expl}    KEV feed: ${d.kevAvailable?'live':'unavailable'}`);
+  if((p.deductions||[]).length){ h2('Score deductions (each traces to a finding)'); p.deductions.forEach(b=> line(`${b.points}   ${b.reason}${b.finding?'  ['+b.finding+']':''}`)); }
+  // TLS
+  h2('TLS'); line(d.tls?`${d.tls.issuer||'?'}  ·  ${d.tls.protocol||''}  ·  expires ${d.tls.validTo||'?'}`:'No TLS certificate (not HTTPS).');
+  // redirect chain
+  if((d.redirects||[]).length){ h2('Redirect chain'); d.redirects.forEach((hh,i)=> line(`${i+1}. [${hh.status}] ${hh.url}`)); }
+  // deep-only sections
+  if(d.mode==='deep' && (d.pagesScanned||[]).length){ h2('Pages crawled (' + d.pagesScanned.length + ')'); d.pagesScanned.forEach(pp=> line(`[${pp.status}] ${pp.url}`)); }
+  if(d.discovery && d.discovery.length){ h2('Discovery (well-known files)'); d.discovery.forEach(f=> line(`${f.label}: ${f.found===true?'found':f.found===false?'not found':'unknown'}`)); }
+  // vulnerabilities
+  h2('Known vulnerabilities (' + (d.vulnerabilities||[]).length + ')');
+  if((d.vulnerabilities||[]).length) d.vulnerabilities.forEach(v=> line(`[${v.severity}]${v.exploited===true?' [KEV — exploited in the wild]':''} ${v.component?v.component+'  ':''}${(v.cves||[]).join(' ')||v.id||''}\n    ${v.summary||''}\n    Fix: ${v.fixed&&v.fixed.length?'upgrade to '+v.fixed.join(' / ')+' or later':'see vendor advisory'}`));
+  else line('No known CVEs matched the detected components.');
+  // config findings
+  h2('Configuration findings (' + allF.length + ')');
+  if(allF.length) allF.forEach(f=> line(`[${f.severity}] ${f.title}\n    Fix: ${f.detail}`)); else line('None.');
+  // technologies
+  h2('Detected technologies');
+  line((d.technologies||[]).map(t=>t.name+(t.version?' '+t.version:'')).join(', ') || 'None detected.');
+  // email
+  if(d.email){ h2('Email security (SPF / DKIM / DMARC)'); const e=d.email;
+    line('SPF:   ' + (e.spf.present?('present — '+e.spf.record):(e.available?'missing':'inconclusive (DNS unavailable)')));
+    line('DMARC: ' + (e.dmarc.present?('present — '+e.dmarc.record):(e.available?'missing':'inconclusive (DNS unavailable)')));
+    line('DKIM:  ' + (e.dkim.found.length?('found at '+e.dkim.found.join(', ')):'none at common selectors ('+(e.dkim.checked||[]).map(s=>s.split('.')[0]).join(', ')+')')); }
+  // compliance
+  h2('Data-protection & framework signals');
+  (d.compliance||[]).forEach(c=> line(`[${String(c.status||'').toUpperCase()}] ${c.control}\n    ${c.detail}`));
+  // footer + page numbers on every page
+  const n = doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(130);
+    doc.text('This report identifies potential issues only. Not a security audit or legal compliance certification.', M, H-26, { maxWidth: W-M*2 });
+    doc.text('Page ' + i + ' / ' + n, W-M-46, H-26); }
+  let host='report'; try{ host=new URL(d.target).host; }catch{}
+  doc.save(`sentinellook-${host}-${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
+function render(d){
+  lastReport = d;
+  const crit=d.vulnerabilities.filter(v=>v.severity==='CRITICAL').length;
+  const high=d.vulnerabilities.filter(v=>v.severity==='HIGH').length;
+  const expl=d.vulnerabilities.filter(v=>v.exploited===true).length;
+
+  const tls = d.tls
+    ? `Issuer ${esc(d.tls.issuer||'?')} · ${esc(d.tls.protocol||'')} · expires ${esc(d.tls.validTo||'?')}`
+    : 'No TLS certificate (not HTTPS).';
+
+  const pages = Array.isArray(d.pagesScanned) ? d.pagesScanned : [];
+  const isDeep = d.mode === 'deep';
+  const modeChip = isDeep
+    ? `<span class="text-[10px] mono px-2 py-0.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 text-cyan-200 inline-flex items-center gap-1"><i data-lucide="radar" class="w-3 h-3"></i> Deep scan · ${pages.length} page${pages.length===1?'':'s'}</span>`
+    : `<span class="text-[10px] mono px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900/60 text-slate-400 inline-flex items-center gap-1"><i data-lucide="file" class="w-3 h-3"></i> Standard · 1 page</span>`;
+
+  const redirects = Array.isArray(d.redirects) ? d.redirects : [];
+  const pst = d.posture || {};
+  const score = (typeof pst.score === 'number') ? pst.score : null;
+  const grade = pst.grade || '—';
+  const label = pst.label || '';
+  const gc = gradeColor(grade);
+  const R = 52, CIRC = 2 * Math.PI * R;
+  const dashOff = score != null ? CIRC * (1 - score / 100) : CIRC;
+  const breakdown = Array.isArray(pst.deductions) ? pst.deductions : [];
+  const badgeUrl = location.origin + '/api/badge?url=' + encodeURIComponent(d.target);
+  const badgeMd = `![SentinelLook security grade](${badgeUrl})`;
+  const unrel = d.contentWarning
+    ? `<span class="text-[10px] mono px-1.5 py-0.5 rounded border border-amber-500/60 bg-amber-500/15 text-amber-300 inline-flex items-center gap-1"><i data-lucide="alert-triangle" class="w-3 h-3"></i> may be unreliable (bot challenge)</span>`
+    : '';
+
+  // ---- (1) data handling / auto-delete row — sits directly below the scan buttons ----
+  let html = `
+  ${d.contentWarning ? `<div class="rounded-2xl border-2 border-amber-500/70 bg-amber-500/15 p-4 fade-in shadow-lg shadow-amber-500/10">
+    <div class="flex items-center gap-2.5 mb-2">
+      <span class="grid place-items-center w-8 h-8 rounded-lg bg-amber-500/20 ring-1 ring-amber-400/40 shrink-0"><i data-lucide="shield-alert" class="w-5 h-5 text-amber-300"></i></span>
+      <div>
+        <div class="text-sm font-semibold text-amber-100">Content-based checks unreliable — bot challenge detected</div>
+        <div class="text-[11px] text-amber-200/80 mono">Target returned ${esc(d.contentWarning)}, not its normal page.</div>
+      </div>
+    </div>
+    <p class="text-xs text-amber-100/90 leading-relaxed">
+      Many sites block automated scanners by user-agent, so SentinelLook never received the real page.
+      The following depend on page content and may be wrong or incomplete:
+      <span class="font-medium text-amber-200">privacy notice · cookie consent · detected technologies · CVEs</span>.
+    </p>
+    <p class="text-xs text-emerald-300/90 leading-relaxed mt-1.5 inline-flex items-center gap-1.5">
+      <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> TLS, security headers and redirect checks are still accurate (they don't depend on page content).
+    </p>
+  </div>` : ''}
+  <div class="rounded-2xl border border-slate-800 glass p-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+    <span class="inline-flex items-center gap-2 text-slate-300">
+      <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-500"></i>
+      Auto-deletes in <span id="cd" class="mono text-slate-200"></span>
+    </span>
+    <span class="inline-flex items-center gap-1.5 text-slate-500">
+      <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
+      Held only in your browser — results are returned to you and not persisted on our servers.
+    </span>
+    <a href="/legal/01-privacy-policy.md" target="_blank" rel="noopener"
+       class="inline-flex items-center gap-1 text-cyan-300/90 hover:text-cyan-200 transition-colors">
+      <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Data deletion &amp; retention policy
+      <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+    </a>
+    <button onclick="clearResults()" class="ml-auto inline-flex items-center gap-1 text-slate-400 hover:text-red-300 transition-colors"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Erase now</button>
+  </div>
+
+  ${isDeep ? `
+  <!-- security score + report + badge (deep scan only) -->
+  <div class="rounded-2xl border border-slate-800 glass p-4 sm:p-5 fade-in">
+    <div class="flex flex-col sm:flex-row items-center gap-5">
+      <div class="relative w-28 h-28 shrink-0">
+        <svg viewBox="0 0 120 120" class="w-28 h-28" style="transform:rotate(-90deg)">
+          <circle cx="60" cy="60" r="${R}" fill="none" stroke="#1e293b" stroke-width="10"/>
+          <circle cx="60" cy="60" r="${R}" fill="none" stroke="${gc}" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="${CIRC.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}"/>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <div class="text-3xl font-bold leading-none" style="color:${gc}">${esc(grade)}</div>
+          <div class="text-[11px] mono text-slate-400 mt-1">${score!=null?score+'/100':'—'}</div>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0 w-full">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-slate-500 mono">Security posture</div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <div class="text-lg font-semibold text-slate-100">Grade ${esc(grade)} · ${score!=null?score+' / 100':'—'}</div>
+              ${label ? `<span class="text-[11px] mono font-semibold px-2 py-0.5 rounded-full" style="color:${gc};background:${gc}1a;border:1px solid ${gc}55">${esc(label)}</span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="downloadPdf()" class="inline-flex items-center gap-1.5 bg-linear-to-r from-cyan-400 to-sky-500 text-slate-950 font-medium text-xs px-3 py-2 rounded-lg hover:from-cyan-300 hover:to-sky-400 transition-all"><i data-lucide="file-down" class="w-3.5 h-3.5"></i> Download PDF</button>
+            <button onclick="downloadReport()" class="inline-flex items-center gap-1.5 border border-slate-700 text-slate-300 text-xs px-3 py-2 rounded-lg hover:border-slate-500 transition-colors"><i data-lucide="download" class="w-3.5 h-3.5"></i> HTML</button>
+            <button onclick="window.print()" class="inline-flex items-center gap-1.5 border border-slate-700 text-slate-300 text-xs px-3 py-2 rounded-lg hover:border-slate-500 transition-colors"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print</button>
+          </div>
+        </div>
+        ${breakdown.length ? `<details class="mt-3 group" open>
+          <summary class="text-[11px] text-slate-400 mono mb-1.5 cursor-pointer select-none hover:text-slate-200 inline-flex items-center gap-1.5"><i data-lucide="chevron-right" class="w-3.5 h-3.5 transition-transform group-open:rotate-90"></i> Score deductions (${breakdown.length}) — each traces to a finding</summary>
+          <table class="w-full text-[11px] mono mt-1.5 border-separate" style="border-spacing:0 3px">
+            ${breakdown.map(b=>`<tr><td class="align-top text-slate-300 pr-2 py-0.5">${esc(b.reason)}</td><td class="align-top text-slate-500 pr-2 py-0.5">${b.finding?esc(b.finding):''}</td><td class="align-top text-right font-semibold py-0.5" style="color:${gc}">${esc(String(b.points))}</td></tr>`).join('')}
+          </table>
+        </details>` : `<div class="mt-2 text-xs text-emerald-300 inline-flex items-center gap-1.5"><i data-lucide="check-circle" class="w-4 h-4"></i> No deductions — strong observable posture.</div>`}
+        <div class="text-[10px] text-slate-500 mt-3 leading-relaxed">${esc(pst.rationale||'')}</div>
+        <div class="mt-3 pt-3 border-t border-slate-800/80">
+          <div class="text-[11px] text-slate-500 mono mb-1.5 flex items-center gap-1.5"><i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Embed a live badge</div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="inline-flex items-center text-[11px] mono rounded overflow-hidden shrink-0" style="height:20px">
+              <span style="background:#555;color:#fff;padding:0 7px;line-height:20px">SentinelLook</span>
+              <span style="background:${gc};color:#0b1220;padding:0 7px;line-height:20px;font-weight:700">${esc(grade)}${score!=null?' ('+score+')':''}</span>
+            </span>
+            <code id="badgeMd" class="text-[11px] mono text-slate-400 bg-slate-950/60 border border-slate-800 rounded px-2 py-1 break-all flex-1 min-w-0">${esc(badgeMd)}</code>
+            <button onclick="copyBadge(this)" class="inline-flex items-center gap-1.5 border border-slate-700 text-slate-300 text-[11px] px-2.5 py-1.5 rounded-lg hover:border-slate-500 transition-colors shrink-0"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy</button>
+          </div>
+          <div class="text-[10px] text-slate-600 mt-1.5">Badge endpoint runs a fresh standard (single-page) scan — its grade can differ from this deep result, and from sites that change between scans.</div>
+        </div>
+      </div>
+    </div>
+  </div>` : ''}
+
+  <!-- (3) summary card: scanned target shown prominently -->
+  <div class="rounded-2xl border border-slate-800 glass p-4 fade-in">
+    <div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-slate-800/80">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 mb-0.5">
+          <div class="text-[10px] uppercase tracking-wide text-slate-500 mono">Scanned target</div>
+          ${modeChip}
+        </div>
+        <a href="${esc(d.target)}" target="_blank" rel="noopener noreferrer"
+           class="text-sm sm:text-base font-medium text-slate-100 mono break-all hover:text-cyan-300 transition-colors inline-flex items-center gap-1.5">
+          <i data-lucide="globe" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>${esc(d.target)}
+        </a>
+      </div>
+      <div class="text-right shrink-0">
+        <div class="text-[10px] mono inline-flex items-center gap-1" style="color:${d.kevAvailable?'#34d399':'#fbbf24'}">
+          <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:currentColor"></span>
+          KEV feed: ${d.kevAvailable?'live':'unavailable'}
+        </div>
+        <div class="text-[10px] text-slate-500 mono mt-1">${d.scannedAt?esc(new Date(d.scannedAt).toLocaleString()):''}</div>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-5">
+      ${posture('Findings', d.findings.length+d.cookies.findings.length, '#e2e8f0')}
+      ${posture('Critical CVEs', crit, '#fca5a5')}
+      ${posture('High', high, '#fdba74')}
+      ${posture('Exploited in wild', expl, '#fbbf24', true)}
+    </div>
+  </div>
+
+  ${redirects.length ? `<div class="rounded-2xl border border-slate-800 glass p-4">
+    <div class="text-[11px] text-slate-500 mono uppercase tracking-wide mb-2 flex items-center gap-1.5"><i data-lucide="corner-down-right" class="w-3.5 h-3.5"></i> Redirect chain (${redirects.length} hop${redirects.length===1?'':'s'}) ${srcBadge('followed like securityheaders.com')}</div>
+    <ol class="space-y-1">${redirects.map((h,i)=>`<li class="text-xs mono flex items-center gap-2"><span class="text-slate-600">${i+1}.</span><span style="color:${h.status>=200&&h.status<300?'#34d399':h.status>=300&&h.status<400?'#fbbf24':'#f87171'}">${esc(String(h.status||'?'))}</span><span class="text-slate-400 truncate">${esc(h.url)}</span></li>`).join('')}</ol>
+  </div>` : ''}
+
+  ${isDeep && (pages.length>1 || (d.discovery&&d.discovery.length)) ? `
+  <div class="rounded-2xl border border-slate-800 glass p-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <div class="text-[11px] text-slate-500 mono uppercase tracking-wide mb-2 flex items-center gap-1.5"><i data-lucide="files" class="w-3.5 h-3.5"></i> Pages crawled (${pages.length})</div>
+        <ul class="space-y-1">${pages.map(p=>`<li class="text-xs mono text-slate-400 truncate flex items-center gap-1.5"><span style="color:${p.status>=200&&p.status<400?'#34d399':'#fbbf24'}">${esc(String(p.status||'?'))}</span> <span class="truncate">${esc(p.url)}</span></li>`).join('')}</ul>
+      </div>
+      ${d.discovery&&d.discovery.length ? `<div>
+        <div class="text-[11px] text-slate-500 mono uppercase tracking-wide mb-2 flex items-center gap-1.5"><i data-lucide="search-code" class="w-3.5 h-3.5"></i> Discovery (well-known files)</div>
+        <ul class="space-y-1">${d.discovery.map(f=>`<li class="text-xs mono flex items-center gap-2"><span style="display:inline-block;width:7px;height:7px;border-radius:9999px;background:${f.found===true?'#34d399':f.found===false?'#64748b':'#fbbf24'}"></span><span class="text-slate-300">${esc(f.label)}</span> <span class="text-slate-500">${f.found===true?'found':f.found===false?'not found':'unknown'}</span></li>`).join('')}</ul>
+      </div>` : ''}
+    </div>
+  </div>` : ''}
+
+  <div class="rounded-2xl border border-slate-800 glass p-4">
+    <div class="flex items-center justify-between gap-2 mb-1">
+      <div class="text-[11px] text-slate-500 mono flex items-center gap-1.5"><i data-lucide="lock" class="w-3 h-3"></i> TLS</div>
+      ${srcBadge('TLS handshake (peer certificate)')}
+    </div>
+    <div class="text-sm text-slate-300">${tls}</div>
+  </div>`;
+
+  // ---- known vulnerabilities ----
+  html += `<div class="text-[11px] text-slate-500 mono mt-2 uppercase tracking-wide flex items-center gap-1.5">
+    Known vulnerabilities (detected components) ${srcBadge('OSV.dev')} ${srcBadge('CISA KEV')}
+  </div>`;
+  if(d.vulnerabilities.length){
+    html += d.vulnerabilities.map(v=>`
+      <div class="rounded-2xl border glass p-4 fade-in" style="border-color:${v.exploited?'rgba(245,158,11,.5)':'#1e293b'}">
+        <div class="flex flex-wrap items-center gap-2">
+          ${sevChip(v.severity)}
+          ${v.exploited===true?`<span class="text-[11px] mono px-2 py-0.5 rounded inline-flex items-center gap-1" style="color:#fde68a;background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.5)"><i data-lucide="radio" class="w-3 h-3"></i> EXPLOITED IN WILD</span>`:''}
+          <span class="text-xs mono text-slate-400">${esc(v.component)}</span>
+          <span class="ml-auto text-[11px] mono text-cyan-300/80">${esc(v.cves.join(' ')||v.id)}</span>
+        </div>
+        <p class="text-sm text-slate-300 mt-2">${esc(v.summary)}</p>
+        <div class="mt-3 rounded-lg border border-emerald-500/20 bg-emerald-500/[.06] p-2.5">
+          <div class="text-[11px] font-medium text-emerald-300 inline-flex items-center gap-1"><i data-lucide="wrench" class="w-3.5 h-3.5"></i> How to fix</div>
+          <div class="text-xs text-slate-300 mt-1">${v.fixed.length
+            ? `Upgrade <span class="mono text-emerald-200">${esc(v.component.split('@')[0])}</span> to <span class="mono text-emerald-200">${esc(v.fixed.join(' / '))}</span> or later.`
+            : 'No fixed version is listed — apply the vendor advisory or mitigations below.'}
+            ${v.exploited===true?`<div class="text-amber-300/90 mt-1 inline-flex items-center gap-1"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> Actively exploited in the wild — prioritise this fix.</div>`:''}
+          </div>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] text-slate-500 mono">Sources:</span>
+          ${(v.refs||[]).length ? v.refs.map(r=>srcBadge(hostOf(r), r)).join('') : srcBadge('OSV.dev')}
+        </div>
+      </div>`).join('');
+  } else {
+    // Explain WHY a real scan can show 0 CVEs (the Load-sample vs real-scan confusion)
+    html += `<div class="rounded-2xl border border-slate-800 glass p-4">
+      <div class="text-sm text-slate-300 inline-flex items-center gap-2"><i data-lucide="info" class="w-4 h-4 text-cyan-300"></i> No known CVEs matched on this page</div>
+      <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+        CVE matching needs a <span class="text-slate-300">versioned</span> component (e.g. <span class="mono text-slate-300">jquery 3.4.1</span>)
+        detected in the page, which is then cross-referenced against OSV and the CISA KEV catalog. None were found here, so there is
+        nothing to look up. This is <span class="text-slate-300">not</span> a clean bill of health — a page that loads versioned
+        libraries (try <span class="mono text-slate-300">pentest-ground.com:81</span>) will surface real CVEs. The "Load sample"
+        button shows fixed demo data, which is why it always lists vulnerabilities.
+      </p>
+    </div>`;
+  }
+
+  // ---- security headers + cookies ----
+  const allFindings=[...d.findings, ...d.cookies.findings];
+  if(allFindings.length){
+    html += `<div class="text-[11px] text-slate-500 mono mt-2 uppercase tracking-wide">Configuration findings</div>`;
+    html += `<div class="rounded-2xl border border-slate-800 glass divide-y divide-slate-800/80">`+
+      allFindings.map(f=>`
+        <div class="p-3.5 flex gap-3 items-start">
+          ${sevChip(f.severity)}
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-sm text-slate-200">${esc(f.title)}</div>
+              ${srcBadge(findingSource(f.type))}
+            </div>
+            <div class="text-xs text-slate-400 mt-1"><span class="text-emerald-300/90 font-medium">Fix:</span> ${esc(f.detail)}</div>
+          </div>
+        </div>`).join('')+`</div>`;
+  }
+
+  // ---- technologies ----
+  if(d.technologies.length){
+    html += `<div class="text-[11px] text-slate-500 mono mt-2 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">Detected technologies ${srcBadge('Page fingerprint')} ${unrel}</div>`;
+    html += `<div class="rounded-2xl border border-slate-800 glass p-4 flex flex-wrap gap-2">`+
+      d.technologies.map(t=>`<span class="text-xs mono px-2 py-1 rounded-lg border border-slate-700 bg-slate-900/40 text-slate-300" title="Source: ${esc(t.source||'')}">${esc(t.name)}${t.version?(' '+esc(t.version)):''}</span>`).join('')+`</div>`;
+  }
+
+  // ---- compliance ---- (show which framework/control each signal is checked against)
+  // ---- email security (SPF / DKIM / DMARC) ----
+  if (d.email) {
+    const em = d.email;
+    const emRow = (name, status, detail) => `<div class="p-3.5 flex gap-3 items-start">${statusDot(status)}<div class="flex-1 min-w-0"><div class="text-sm text-slate-200">${name}</div><div class="text-xs text-slate-500 mt-0.5 break-all">${esc(detail)}</div></div></div>`;
+    const unavail = em.available ? '' : ' — DNS resolver unavailable here (inconclusive)';
+    const spfS = em.spf.present ? 'pass' : (em.available ? 'fail' : 'warn');
+    const dmS  = em.dmarc.present ? 'pass' : (em.available ? 'fail' : 'warn');
+    const dkS  = em.dkim.found.length ? 'pass' : 'warn';
+    const sels = (em.dkim.checked || []).map(s => s.split('.')[0]).join(', ');
+    html += `<div class="text-[11px] text-slate-500 mono mt-2 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">Email security (anti-spoofing) ${srcBadge('DNS TXT')} ${em.domain ? srcBadge(em.domain) : ''}</div>`;
+    html += `<div class="rounded-2xl border border-slate-800 glass divide-y divide-slate-800/80">` +
+      emRow('SPF', spfS, em.spf.present ? ('Record: ' + em.spf.record) : ('No v=spf1 record found' + unavail)) +
+      emRow('DMARC', dmS, em.dmarc.present ? ('Record: ' + em.dmarc.record) : ('No v=DMARC1 record at _dmarc.' + (em.domain || '') + unavail)) +
+      emRow('DKIM', dkS, em.dkim.found.length ? ('Found selector(s): ' + em.dkim.found.join(', ')) : ('No DKIM at common selectors (' + sels + ') — domain may use a custom selector' + unavail)) +
+      `</div>`;
+  }
+
+  html += `<div class="text-[11px] text-slate-500 mono mt-2 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">Data-protection signals (indicative, not legal advice) ${srcBadge('Passive page inspection')} ${unrel}</div>`;
+  html += `<div class="rounded-2xl border border-slate-800 glass divide-y divide-slate-800/80">`+
+    d.compliance.map(c=>{
+      // grab the trailing parenthetical (handles nested parens like "HIPAA §164.312(e)(1)")
+      const m = String(c.control).match(/\((.+)\)\s*$/);
+      const refs = m ? m[1].split('/').map(s=>s.trim()).filter(Boolean) : [];
+      const name = String(c.control).replace(/\s*\(.+\)\s*$/, '').trim();
+      return `
+      <div class="p-3.5 flex gap-3 items-start">${statusDot(c.status)}
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-sm text-slate-200">${esc(name)}</div>
+            <div class="flex flex-wrap gap-1">${refs.length ? refs.map(r=>srcBadge(r)).join('') : srcBadge('observed signals')}</div>
+          </div>
+          <div class="text-xs text-slate-500 mt-0.5">${esc(c.detail)}</div>
+        </div>
+      </div>`;
+    }).join('')+`</div>`;
+
+  html += `<p class="text-[11px] text-slate-500 leading-relaxed border-t border-slate-800 pt-4">
+    Passive checks on a single page, aggregating OSV and the CISA KEV catalog. Identifies potential
+    issues for known CVEs only — not a security audit or legal-compliance certification.</p>`;
+
+  document.getElementById('results').innerHTML=html;
+  lucide.createIcons();
+  startCountdown();
+  document.getElementById('results').scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+function posture(label,val,color,pulse){
+  const dim = val>0?color:'#64748b';
+  const ring = (pulse && val>0) ? 'pulse-ring' : '';
+  return `<div><div class="text-2xl font-semibold leading-none ${ring}" style="color:${dim};border-radius:8px;width:max-content">${val}</div>
+    <div class="text-[10px] uppercase tracking-wide text-slate-500 mono mt-1.5">${label}</div></div>`;
+}
+
+function startCountdown(){
+  const end=Date.now()+24*60*60*1000;
+  const el=()=>document.getElementById('cd');
+  if(countdownTimer) clearInterval(countdownTimer);
+  const tick=()=>{
+    const node=el(); if(!node){clearInterval(countdownTimer);return;}
+    let ms=end-Date.now(); if(ms<0)ms=0;
+    const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor((s%3600)/60),ss=s%60;
+    node.textContent=`${h}h ${String(m).padStart(2,'0')}m ${String(ss).padStart(2,'0')}s`;
+    if(ms===0){ clearResults(); }
+  };
+  tick(); countdownTimer=setInterval(tick,1000);
+}
+
+lucide.createIcons();
+
+// --- live background: subtle drifting node network (canvas, no deps) ---
+(function bgNetwork(){
+  const canvas = document.getElementById('bg-canvas');
+  if(!canvas) return;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ctx = canvas.getContext('2d');
+  let w, h, dpr, nodes, raf;
+  const LINK = 130;            // px distance to draw a link
+  function count(){ return Math.min(64, Math.round(window.innerWidth * window.innerHeight / 26000)); }
+  function resize(){
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = canvas.width = Math.floor(innerWidth * dpr);
+    h = canvas.height = Math.floor(innerHeight * dpr);
+    canvas.style.width = innerWidth + 'px';
+    canvas.style.height = innerHeight + 'px';
+  }
+  function seed(){
+    nodes = Array.from({length: count()}, () => ({
+      x: Math.random()*w, y: Math.random()*h,
+      vx: (Math.random()-.5)*0.18*dpr, vy: (Math.random()-.5)*0.18*dpr,
+    }));
+  }
+  function frame(){
+    ctx.clearRect(0,0,w,h);
+    for(const n of nodes){
+      n.x += n.vx; n.y += n.vy;
+      if(n.x<0||n.x>w) n.vx*=-1;
+      if(n.y<0||n.y>h) n.vy*=-1;
+    }
+    const max = LINK*dpr;
+    for(let i=0;i<nodes.length;i++){
+      for(let j=i+1;j<nodes.length;j++){
+        const a=nodes[i], b=nodes[j];
+        const dx=a.x-b.x, dy=a.y-b.y, d=Math.hypot(dx,dy);
+        if(d<max){
+          ctx.strokeStyle = `rgba(56,189,248,${(1-d/max)*0.14})`;
+          ctx.lineWidth = dpr;
+          ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+        }
+      }
+    }
+    for(const n of nodes){
+      ctx.fillStyle = 'rgba(125,211,252,.55)';
+      ctx.beginPath(); ctx.arc(n.x,n.y,1.3*dpr,0,Math.PI*2); ctx.fill();
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  function start(){ resize(); seed(); if(reduce){ frame(); cancelAnimationFrame(raf); } else { cancelAnimationFrame(raf); frame(); } }
+  let t; addEventListener('resize', ()=>{ clearTimeout(t); t=setTimeout(start,200); });
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) cancelAnimationFrame(raf); else if(!reduce) frame(); });
+  start();
+})();
+</script>
+</body>
+</html>

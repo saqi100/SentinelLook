@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(node --version)",
+      "PowerShell(npm --version)",
+      "PowerShell(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | ForEach-Object { Write-Output \"Stopping PID $\\($_.ProcessId\\): $\\($_.CommandLine\\)\"; Stop-Process -Id $_.ProcessId -Force })",
+      "mcp__Claude_Preview__preview_start",
+      "mcp__305633f9-1404-43e3-b6a8-bd4ca3ae8e0e__whoami",
+      "mcp__bf96cb17-550c-4d4c-98cd-2884effcf8c6__list_workspaces",
+      "Bash(sleep 5; cat \"/mnt/c/Users/SYEDSA~1/AppData/Local/Temp/claude/C--Users-Syed-Saqlain-Documents-Claude-Code-Projects-Sentinallook-files-sentinellook/965ae328-0407-4a10-816d-7c405b9f90fc/tasks/b480s38c5.output\" 2>/dev/null || echo \"no output yet\")"
+    ]
+  }
+}
