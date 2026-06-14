@@ -7,14 +7,23 @@
 <script src="/vendor/tailwind.js"></script>
 <script src="/vendor/lucide.min.js"></script>
 <script src="/vendor/supabase.js"></script>
-<style>:root{color-scheme:dark} body{background:#020617}</style>
+<style>
+  :root{color-scheme:dark} body{background:#020617}
+  #bg-aurora{position:fixed;inset:-25%;z-index:-2;pointer-events:none;filter:blur(46px);opacity:.55;
+    background:radial-gradient(28rem 20rem at 30% 25%,rgba(34,211,238,.18),transparent 60%),
+               radial-gradient(26rem 20rem at 72% 30%,rgba(139,92,246,.16),transparent 60%);
+    animation:drift 26s ease-in-out infinite alternate}
+  @keyframes drift{0%{transform:translate3d(-3%,-2%,0) scale(1)}100%{transform:translate3d(3%,3%,0) scale(1.06)}}
+  .glass{background:rgba(15,23,42,.55);backdrop-filter:blur(10px)}
+</style>
 </head>
 <body class="text-slate-200 min-h-screen grid place-items-center px-4">
+<div id="bg-aurora"></div>
   <div class="w-full max-w-sm">
     <a href="/" class="flex items-center gap-2 justify-center mb-6 text-slate-100 font-semibold tracking-tight">
       <i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i> SentinelLook
     </a>
-    <div class="rounded-2xl border border-slate-800 bg-slate-900/50 p-6">
+    <div class="rounded-2xl border border-slate-800 glass p-6 shadow-2xl shadow-black/40">
       <h1 id="title" class="text-lg font-semibold text-slate-100 mb-1">Sign in</h1>
       <p class="text-xs text-slate-500 mb-4">Manage your API keys and monitored sites.</p>
       <input id="email" type="email" placeholder="you@example.com" autocomplete="email"
