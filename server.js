@@ -15,6 +15,7 @@ const { postureBadge } = require("./lib/badge");
 const { emailSecurity } = require("./lib/emailSecurity");
 const { scheduleRescan } = require("./lib/scheduler");
 const db = require("./lib/db");
+const auth = require("./lib/auth");
 
 const app = express();
 app.set("trust proxy", 1); // accurate req.ip for rate limiting when behind a proxy
@@ -392,6 +393,61 @@ app.post("/api/monitor", (req, res) => {
   } catch {
     res.status(500).json({ error: "Could not schedule re-scan." });
   }
+});
+
+// --- Dashboard API (Supabase-Auth protected) -------------------------------
+// Public frontend config (safe to expose: project URL + publishable/anon key).
+app.get("/api/config", (_req, res) =>
+  res.json({ supabaseUrl: auth.SUPABASE_URL, supabaseKey: auth.SUPABASE_ANON_KEY, authEnabled: auth.authEnabled })
+);
+
+const acctLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+app.use("/api/me", acctLimiter);
+app.use("/api/keys", acctLimiter);
+app.use("/api/monitors", acctLimiter);
+
+app.get("/api/me", auth.requireAuth, async (req, res) => {
+  try {
+    const profile = await db.ensureProfile(req.user.id, req.user.email);
+    res.json({ id: req.user.id, email: req.user.email, plan: (profile && profile.plan) || "free" });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/keys", auth.requireAuth, async (req, res) => {
+  try { res.json({ keys: await db.listApiKeys(req.user.id) }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/keys", auth.requireAuth, async (req, res) => {
+  try {
+    await db.ensureProfile(req.user.id, req.user.email);
+    const { raw, ...meta } = await db.createApiKey(req.user.id, (req.body && req.body.name) || "key");
+    res.json({ ok: true, key: raw, meta, note: "Copy this key now — it is shown only once." });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/keys/:id/revoke", auth.requireAuth, async (req, res) => {
+  try { res.json({ ok: await db.revokeApiKey(req.user.id, req.params.id) }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get("/api/monitors", auth.requireAuth, async (req, res) => {
+  try { res.json({ monitors: await db.listMonitors(req.user.id) }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/monitors", auth.requireAuth, async (req, res) => {
+  const { url, frequencyDays } = req.body || {};
+  if (!url || typeof url !== "string") return res.status(400).json({ error: "Provide a url." });
+  try {
+    await db.ensureProfile(req.user.id, req.user.email);
+    res.json({ ok: true, monitor: await db.addMonitor(req.user.id, normalizeTarget(url), frequencyDays) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete("/api/monitors/:id", auth.requireAuth, async (req, res) => {
+  try { res.json({ ok: await db.removeMonitor(req.user.id, req.params.id) }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 const PORT = process.env.PORT || 3000;
