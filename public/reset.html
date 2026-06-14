@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SentinelLook — reset password</title>
+<script src="/vendor/tailwind.js"></script>
+<script src="/vendor/lucide.min.js"></script>
+<script src="/vendor/supabase.js"></script>
+<style>
+  :root{color-scheme:dark} body{background:#020617}
+  #bg-aurora{position:fixed;inset:-25%;z-index:-2;pointer-events:none;filter:blur(46px);opacity:.55;
+    background:radial-gradient(28rem 20rem at 30% 25%,rgba(34,211,238,.18),transparent 60%),
+               radial-gradient(26rem 20rem at 72% 30%,rgba(139,92,246,.16),transparent 60%);animation:drift 26s ease-in-out infinite alternate}
+  @keyframes drift{0%{transform:translate3d(-3%,-2%,0) scale(1)}100%{transform:translate3d(3%,3%,0) scale(1.06)}}
+  .glass{background:rgba(15,23,42,.55);backdrop-filter:blur(10px)}
+</style>
+</head>
+<body class="text-slate-200 min-h-screen grid place-items-center px-4">
+<div id="bg-aurora"></div>
+  <div class="w-full max-w-sm">
+    <a href="/" class="flex items-center gap-2 justify-center mb-6 text-slate-100 font-semibold tracking-tight">
+      <i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i> SentinelLook
+    </a>
+    <div class="rounded-2xl border border-slate-800 glass p-6 shadow-2xl shadow-black/40">
+      <h1 class="text-lg font-semibold text-slate-100 mb-1">Set a new password</h1>
+      <p id="hint" class="text-xs text-slate-500 mb-4">Enter a new password for your account.</p>
+      <input id="password" type="password" placeholder="new password (min 6 chars)" autocomplete="new-password"
+        class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500" />
+      <button id="save" class="w-full mt-4 bg-linear-to-r from-cyan-400 to-sky-500 text-slate-950 font-semibold text-sm px-4 py-2.5 rounded-xl hover:from-cyan-300 hover:to-sky-400 transition-all">Update password</button>
+      <div id="msg" class="hidden mt-3 text-xs"></div>
+      <a href="/login.html" class="mt-4 block text-center text-xs text-cyan-300/90 hover:text-cyan-200">Back to sign in</a>
+    </div>
+  </div>
+<script>
+let sb, ready = false;
+const $ = (id) => document.getElementById(id);
+const msg = (t, ok) => { const m=$('msg'); m.className='mt-3 text-xs '+(ok?'text-emerald-300':'text-amber-300'); m.textContent=t; m.classList.remove('hidden'); };
+
+(async () => {
+  const cfg = await (await fetch('/api/config')).json();
+  if (!cfg.authEnabled) { msg('Auth not configured on the server.', false); return; }
+  sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+  // supabase-js parses the recovery token from the URL and emits PASSWORD_RECOVERY / sets a session
+  sb.auth.onAuthStateChange((event, session) => { if (session) ready = true; });
+  const { data } = await sb.auth.getSession();
+  if (data.session) ready = true;
+  if (!ready) $('hint').textContent = 'Open this page from the reset link in your email.';
+  lucide.createIcons();
+})();
+
+$('save').onclick = async () => {
+  const password = $('password').value;
+  if (password.length < 6) return msg('Password must be at least 6 characters.', false);
+  if (!ready) return msg('No reset session — use the link from your email.', false);
+  $('save').disabled = true;
+  try {
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) throw error;
+    msg('Password updated. Redirecting to sign in…', true);
+    setTimeout(() => location.href = '/login.html', 1500);
+  } catch (e) { msg(e.message || 'Failed.', false); }
+  finally { $('save').disabled = false; }
+};
+</script>
+</body>
+</html>
