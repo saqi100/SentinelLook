@@ -14,6 +14,7 @@ const { scoreReport } = require("./lib/score");
 const { postureBadge } = require("./lib/badge");
 const { emailSecurity } = require("./lib/emailSecurity");
 const { scheduleRescan } = require("./lib/scheduler");
+const db = require("./lib/db");
 
 const app = express();
 app.set("trust proxy", 1); // accurate req.ip for rate limiting when behind a proxy
@@ -334,22 +335,31 @@ app.get("/api/badge", async (req, res) => {
 function apiKeys() {
   return (process.env.SENTINELLOOK_API_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean);
 }
-function apiAuth(req, res, next) {
-  const keys = apiKeys();
-  if (!keys.length) return res.status(501).json({ error: "API key auth not configured" });
+// DB-backed keys (per-user, plan-aware) first; env keys are an admin fallback.
+async function apiAuth(req, res, next) {
   const key = req.get("x-api-key") || req.query.key;
-  if (!key || !keys.includes(String(key))) return res.status(401).json({ error: "Invalid or missing API key" });
-  req._apiKey = String(key);
-  next();
+  const envKeys = apiKeys();
+  if (!key) {
+    if (!db.dbEnabled && !envKeys.length) return res.status(501).json({ error: "API key auth not configured" });
+    return res.status(401).json({ error: "Invalid or missing API key" });
+  }
+  if (db.dbEnabled) {
+    const found = await db.findApiKey(String(key));
+    if (found) { req._apiKey = String(key); req._userId = found.userId; req._plan = found.plan; return next(); }
+  }
+  if (envKeys.includes(String(key))) { req._apiKey = String(key); req._plan = "admin"; return next(); }
+  if (!db.dbEnabled && !envKeys.length) return res.status(501).json({ error: "API key auth not configured" });
+  return res.status(401).json({ error: "Invalid or missing API key" });
 }
-// 60 requests / hour, keyed per API key (separate from the UI limiter)
+// Per-key hourly limit, varying by plan. Keyed per API key (separate from UI limiter).
+const PLAN_HOURLY = { free: 60, pro: 1000, business: 10000, admin: 100000 };
 const apiLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 60,
+  max: (req) => PLAN_HOURLY[req._plan] || 60,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req._apiKey || req.ip,
-  message: { error: "Rate limit reached (60 requests/hour per key)." },
+  message: { error: "Rate limit reached for your plan. Upgrade for a higher quota." },
 });
 
 app.get("/api/v1/scan/status", async (_req, res) => {
