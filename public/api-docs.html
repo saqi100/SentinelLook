@@ -23,7 +23,7 @@
   <h1>SentinelLook API <span class="pill">v1</span></h1>
   <p class="muted">Passive website security &amp; posture scanning over HTTP. Read-only. Stateless — scan results are never persisted server-side.</p>
 
-  <div class="note" style="margin-top:18px"><strong>Drop-in replacement for the SecurityHeaders.com API.</strong> Point your CI/CD at <code>/api/v1/scan</code> and read the <code>posture.grade</code> / <code>posture.score</code> fields.</div>
+  <div class="note" style="margin-top:18px"><strong>CI/CD-friendly.</strong> Point your pipeline at <code>/api/v1/scan</code> and gate builds on <code>posture.grade</code> / <code>posture.score</code>. Returns headers, cookies, TLS, CVEs (with CISA-KEV flags), email auth, and compliance signals in one call.</div>
 
   <h2>Authentication</h2>
   <p>Every <code>/api/v1/scan</code> request needs an API key, sent as the <code>key</code> query parameter or the <code>x-api-key</code> header. Keys are configured server-side via the <code>SENTINELLOOK_API_KEYS</code> environment variable (comma-separated). If no keys are configured the endpoint returns <code>501 API key auth not configured</code>.</p>
