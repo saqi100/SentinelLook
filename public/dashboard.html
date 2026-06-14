@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SentinelLook — dashboard</title>
+<script src="/vendor/tailwind.js"></script>
+<script src="/vendor/lucide.min.js"></script>
+<script src="/vendor/supabase.js"></script>
+<style>:root{color-scheme:dark} body{background:#020617}</style>
+</head>
+<body class="text-slate-200 min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-6">
+  <header class="flex items-center gap-3 border-b border-slate-800 pb-4">
+    <a href="/" class="flex items-center gap-2 text-slate-100 font-semibold tracking-tight"><i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i> SentinelLook</a>
+    <span class="text-slate-600">/</span><span class="text-sm text-slate-400">Dashboard</span>
+    <div class="ml-auto flex items-center gap-3 text-xs">
+      <span id="who" class="text-slate-400 mono"></span>
+      <button id="signout" class="border border-slate-700 text-slate-300 px-3 py-1.5 rounded-lg hover:border-slate-500">Sign out</button>
+    </div>
+  </header>
+
+  <!-- account -->
+  <section class="mt-6 rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+    <div class="flex items-center justify-between">
+      <div>
+        <div class="text-[10px] uppercase tracking-wide text-slate-500 mono">Plan</div>
+        <div id="plan" class="text-lg font-semibold text-slate-100">—</div>
+      </div>
+      <a href="/api-docs.html" target="_blank" class="text-xs text-cyan-300/90 hover:text-cyan-200">API docs ↗</a>
+    </div>
+  </section>
+
+  <!-- API keys -->
+  <section class="mt-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-slate-100 flex items-center gap-2"><i data-lucide="key-round" class="w-4 h-4 text-cyan-300"></i> API keys</h2>
+      <div class="flex gap-2">
+        <input id="keyName" placeholder="key name" class="bg-slate-950/70 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500" />
+        <button id="newKey" class="border border-cyan-500/40 text-cyan-200 text-xs px-3 py-1.5 rounded-lg hover:bg-cyan-500/10">+ New key</button>
+      </div>
+    </div>
+    <div id="newKeyBox" class="hidden mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+      <div class="text-emerald-300 mb-1">Copy now — shown once:</div>
+      <code id="newKeyVal" class="mono text-emerald-200 break-all"></code>
+    </div>
+    <div id="keys" class="text-sm text-slate-400">Loading…</div>
+  </section>
+
+  <!-- monitors -->
+  <section class="mt-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-slate-100 flex items-center gap-2"><i data-lucide="bell" class="w-4 h-4 text-cyan-300"></i> Monitored sites <span class="text-[10px] mono px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300">beta</span></h2>
+    </div>
+    <div class="flex gap-2 mb-3">
+      <input id="monUrl" placeholder="example.com" class="flex-1 bg-slate-950/70 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500" />
+      <select id="monFreq" class="bg-slate-950/70 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-200"><option value="1">Daily</option><option value="7" selected>Weekly</option><option value="30">Monthly</option></select>
+      <button id="addMon" class="border border-cyan-500/40 text-cyan-200 text-xs px-3 py-1.5 rounded-lg hover:bg-cyan-500/10">+ Add</button>
+    </div>
+    <div id="mons" class="text-sm text-slate-400">Loading…</div>
+    <p class="text-[10px] text-slate-600 mt-2">Email alerts coming soon — jobs are stored, no emails sent yet.</p>
+  </section>
+</div>
+<script>
+let sb, token;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api = (path, opts={}) => fetch(path, { ...opts, headers: { 'Content-Type':'application/json', Authorization:'Bearer '+token, ...(opts.headers||{}) } }).then(r=>r.json());
+
+(async () => {
+  const cfg = await (await fetch('/api/config')).json();
+  if (!cfg.authEnabled) { document.body.innerHTML='<p class="p-8 text-amber-300">Auth not configured on the server.</p>'; return; }
+  sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { location.href='/login.html'; return; }
+  token = data.session.access_token;
+  lucide.createIcons();
+  const me = await api('/api/me');
+  $('who').textContent = me.email || '';
+  $('plan').textContent = (me.plan || 'free').toUpperCase();
+  loadKeys(); loadMons();
+})();
+
+$('signout').onclick = async () => { await sb.auth.signOut(); location.href='/login.html'; };
+
+async function loadKeys(){
+  const { keys=[] } = await api('/api/keys');
+  $('keys').innerHTML = keys.length ? keys.map(k=>`
+    <div class="flex items-center justify-between py-2 border-t border-slate-800 first:border-0">
+      <div><span class="mono text-slate-200">${esc(k.key_prefix)}…</span> <span class="text-slate-500">${esc(k.name||'')}</span>
+        ${k.revoked?'<span class="text-red-400 text-xs">revoked</span>':''}
+        <div class="text-[10px] text-slate-600">created ${new Date(k.created_at).toLocaleDateString()}${k.last_used_at?' · last used '+new Date(k.last_used_at).toLocaleDateString():''}</div></div>
+      ${k.revoked?'':`<button onclick="revoke('${k.id}')" class="text-xs text-slate-400 hover:text-red-300">Revoke</button>`}
+    </div>`).join('') : '<div class="text-slate-500 text-xs">No keys yet.</div>';
+}
+$('newKey').onclick = async () => {
+  const r = await api('/api/keys', { method:'POST', body: JSON.stringify({ name: $('keyName').value || 'key' }) });
+  if (r.key){ $('newKeyVal').textContent = r.key; $('newKeyBox').classList.remove('hidden'); $('keyName').value=''; loadKeys(); }
+  else alert(r.error||'Failed');
+};
+async function revoke(id){ if(!confirm('Revoke this key?'))return; await api('/api/keys/'+id+'/revoke',{method:'POST'}); loadKeys(); }
+
+async function loadMons(){
+  const { monitors=[] } = await api('/api/monitors');
+  $('mons').innerHTML = monitors.length ? monitors.map(m=>`
+    <div class="flex items-center justify-between py-2 border-t border-slate-800 first:border-0">
+      <div><span class="mono text-slate-200">${esc(m.url)}</span>
+        <div class="text-[10px] text-slate-600">every ${m.frequency_days}d · next ${m.next_scan?new Date(m.next_scan).toLocaleDateString():'—'}</div></div>
+      <button onclick="delMon('${m.id}')" class="text-xs text-slate-400 hover:text-red-300">Remove</button>
+    </div>`).join('') : '<div class="text-slate-500 text-xs">No monitored sites yet.</div>';
+}
+$('addMon').onclick = async () => {
+  const url = $('monUrl').value.trim(); if(!url) return;
+  const r = await api('/api/monitors', { method:'POST', body: JSON.stringify({ url, frequencyDays: Number($('monFreq').value) }) });
+  if (r.ok){ $('monUrl').value=''; loadMons(); } else alert(r.error||'Failed');
+};
+async function delMon(id){ await api('/api/monitors/'+id,{method:'DELETE'}); loadMons(); }
+</script>
+</body>
+</html>

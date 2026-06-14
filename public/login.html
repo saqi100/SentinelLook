@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SentinelLook — sign in</title>
+<script src="/vendor/tailwind.js"></script>
+<script src="/vendor/lucide.min.js"></script>
+<script src="/vendor/supabase.js"></script>
+<style>:root{color-scheme:dark} body{background:#020617}</style>
+</head>
+<body class="text-slate-200 min-h-screen grid place-items-center px-4">
+  <div class="w-full max-w-sm">
+    <a href="/" class="flex items-center gap-2 justify-center mb-6 text-slate-100 font-semibold tracking-tight">
+      <i data-lucide="shield-check" class="w-5 h-5 text-cyan-300"></i> SentinelLook
+    </a>
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/50 p-6">
+      <h1 id="title" class="text-lg font-semibold text-slate-100 mb-1">Sign in</h1>
+      <p class="text-xs text-slate-500 mb-4">Manage your API keys and monitored sites.</p>
+      <input id="email" type="email" placeholder="you@example.com" autocomplete="email"
+        class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 mb-2.5" />
+      <input id="password" type="password" placeholder="password (min 6 chars)" autocomplete="current-password"
+        class="w-full bg-slate-950/70 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500" />
+      <button id="submitBtn" class="w-full mt-4 bg-linear-to-r from-cyan-400 to-sky-500 text-slate-950 font-semibold text-sm px-4 py-2.5 rounded-xl hover:from-cyan-300 hover:to-sky-400 transition-all">Sign in</button>
+      <div id="msg" class="hidden mt-3 text-xs"></div>
+      <button id="toggle" class="mt-4 text-xs text-cyan-300/90 hover:text-cyan-200 w-full text-center">New here? Create an account</button>
+    </div>
+  </div>
+<script>
+let sb, mode = "signin";
+const $ = (id) => document.getElementById(id);
+const msg = (t, ok) => { const m=$('msg'); m.className='mt-3 text-xs '+(ok?'text-emerald-300':'text-amber-300'); m.textContent=t; m.classList.remove('hidden'); };
+
+(async () => {
+  const cfg = await (await fetch('/api/config')).json();
+  if (!cfg.authEnabled) { msg('Auth not configured on the server yet.', false); return; }
+  sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+  const { data } = await sb.auth.getSession();
+  if (data.session) location.href = '/dashboard.html';
+  lucide.createIcons();
+})();
+
+$('toggle').onclick = () => {
+  mode = mode === 'signin' ? 'signup' : 'signin';
+  $('title').textContent = mode === 'signin' ? 'Sign in' : 'Create account';
+  $('submitBtn').textContent = mode === 'signin' ? 'Sign in' : 'Create account';
+  $('toggle').textContent = mode === 'signin' ? 'New here? Create an account' : 'Have an account? Sign in';
+};
+
+$('submitBtn').onclick = async () => {
+  const email = $('email').value.trim(), password = $('password').value;
+  if (!email || password.length < 6) return msg('Enter email + password (6+ chars).', false);
+  $('submitBtn').disabled = true;
+  try {
+    const fn = mode === 'signin' ? sb.auth.signInWithPassword({ email, password }) : sb.auth.signUp({ email, password });
+    const { data, error } = await fn;
+    if (error) throw error;
+    if (mode === 'signup' && !data.session) { msg('Account created. Check your email to confirm, then sign in.', true); }
+    else location.href = '/dashboard.html';
+  } catch (e) { msg(e.message || 'Failed.', false); }
+  finally { $('submitBtn').disabled = false; }
+};
+</script>
+</body>
+</html>
