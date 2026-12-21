@@ -101,3 +101,7 @@ are blocked on your network, **Load sample result** shows the full report UI off
 - Uploaded-binary / APK analysis (MobSF, Grype/Trivy)
 - Sandbox for active testing (gated behind ownership)
 - Scheduled re-scans + email alerts when a new KEV affects your stack
+
+## License
+
+[MIT](LICENSE)
