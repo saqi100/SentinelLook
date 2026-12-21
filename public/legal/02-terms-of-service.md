@@ -1,9 +1,7 @@
-# Terms of Service — DRAFT v0.1
+# Terms of Service
 
-> **Draft for legal review.** Governing law, liability caps, and dispute resolution must be set with counsel for your operating entity and markets.
-
-**Last updated:** [DATE]
-**Entity:** [Your legal entity name]
+**Last updated:** 22 December 2026
+**Entity:** Syed Saqlain (individual developer)
 
 These Terms govern your use of the SentinelLook website and service. By using the service you agree to these Terms, the [Acceptable Use Policy](./03-acceptable-use-policy.md), the [Fair Usage Policy](./04-fair-usage-policy.md), and the [Privacy Policy](./01-privacy-policy.md).
 

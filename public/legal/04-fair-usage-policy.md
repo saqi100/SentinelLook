@@ -1,8 +1,6 @@
-# Fair Usage Policy — DRAFT v0.1
+# Fair Usage Policy
 
-> **Draft for review.** The specific limits below are placeholders — set them against your real infrastructure costs and the upstream API rate limits (OSV, CISA KEV) before launch.
-
-**Last updated:** [DATE]
+**Last updated:** 22 December 2026
 
 This Fair Usage Policy forms part of the [Terms of Service](./02-terms-of-service.md). It keeps the service fast and available for everyone and protects against abuse.
 

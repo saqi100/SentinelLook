@@ -1,9 +1,7 @@
-# Privacy Policy — DRAFT v0.1
+# Privacy Policy
 
-> **Draft for legal review.** This is a starting template. A qualified privacy/technology lawyer must review and adapt it before launch, especially the cross-border transfer, legal basis, and law-enforcement sections.
-
-**Last updated:** [DATE]
-**Entity:** [Your legal entity name, address]
+**Last updated:** 22 December 2026
+**Entity:** Syed Saqlain (individual developer)
 
 SentinelLook ("we", "us") provides automated vulnerability and compliance intelligence. This policy explains what personal data we collect, why, how long we keep it, and the rights you have. We design our data handling to the strictest applicable standard (EU GDPR) so users in every region benefit from the same protections.
 
@@ -48,7 +46,7 @@ Subject to your local law — EU/UK GDPR, India's Digital Personal Data Protecti
 Use the in-product **"Download my data"** and **"Delete my account"** controls, or contact us. We respond within the period your law requires.
 
 ## 7. Sharing and disclosure
-We share data only with sub-processors who help us run the service (e.g. hosting), under contract. We may disclose data where required by valid legal process. *[Counsel: define your standard for responding to law-enforcement and government requests, and whether you publish a transparency report.]*
+We share data only with sub-processors who help us run the service (e.g. hosting), under contract. We may disclose data where required by valid legal process. We review each request for legal validity and disclose only the minimum data required.
 
 ## 8. Security
 Data is encrypted in transit (TLS 1.3) and at rest (AES-256). Access is role-restricted, logged, and reviewed.

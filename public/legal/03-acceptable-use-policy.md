@@ -1,8 +1,6 @@
-# Acceptable Use Policy — DRAFT v0.1
+# Acceptable Use Policy
 
-> **Draft for legal review — highest priority.** Because SentinelLook is a security tool, the authorization and liability-shift wording in this document is what protects you if a user misuses the service. Have counsel review this closely.
-
-**Last updated:** [DATE]
+**Last updated:** 22 December 2026
 
 This Acceptable Use Policy ("AUP") forms part of the [Terms of Service](./02-terms-of-service.md). It defines what you may and may not do with SentinelLook and places responsibility for authorization on you, the user.
 
