@@ -58,6 +58,6 @@ The service is not directed to children. We do not knowingly collect data from a
 We will post updates here and notify you of material changes before they take effect.
 
 ## 11. Contact
-Privacy enquiries and rights requests: **privacy@[yourdomain]**
+Privacy enquiries and rights requests: contact the maintainer via [github.com/saqi100/SentinelLook](https://github.com/saqi100/SentinelLook)
 EU/UK: we will name a representative and, where required, a Data Protection Officer.
 India: we will name a Data Protection Officer / grievance contact as required by the DPDP Act.

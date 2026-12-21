@@ -28,7 +28,7 @@ The service is intended for interactive use and reasonable automated use within 
 During unusual load we may apply temporary throttling to protect availability for all users. Persistent abuse may result in suspension under the Terms of Service and Acceptable Use Policy.
 
 ## 6. Need more?
-If you regularly hit your limits, contact **sales@[yourdomain]** about a Business plan rather than working around the controls.
+If you regularly hit your limits, contact the maintainer via [github.com/saqi100/SentinelLook](https://github.com/saqi100/SentinelLook) about a Business plan rather than working around the controls.
 
 ## 7. Changes
 We may adjust limits to keep the service reliable and will reflect current limits in your account and documentation.

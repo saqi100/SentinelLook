@@ -30,7 +30,7 @@ We retain all rights in the service and its content. Third-party advisory data r
 The service is provided "as is" and "as available" without warranties of any kind, to the extent permitted by law, including warranties of accuracy, completeness, merchantability, or fitness for a particular purpose.
 
 ## 8. Limitation of liability
-To the maximum extent permitted by law, we are not liable for indirect, incidental, special, or consequential damages, or for losses arising from reliance on report output or from misuse of the service. Our aggregate liability is limited to [amount/fees paid in the prior 12 months]. Nothing excludes liability that cannot be excluded by law.
+To the maximum extent permitted by law, we are not liable for indirect, incidental, special, or consequential damages, or for losses arising from reliance on report output or from misuse of the service. Nothing excludes liability that cannot be excluded by law.
 
 ## 9. Indemnity
 You agree to indemnify and hold us harmless from claims arising out of your breach of these Terms or your unauthorized or unlawful use of the service.
@@ -41,8 +41,5 @@ You may stop using the service at any time. We may suspend or terminate access f
 ## 11. Changes
 We may update these Terms and will notify you of material changes. Continued use after changes take effect constitutes acceptance.
 
-## 12. Governing law and disputes
-[To be set with counsel — governing law, venue, and dispute-resolution mechanism.]
-
-## 13. Contact
-**legal@[yourdomain]**
+## 12. Contact
+Contact the maintainer via [github.com/saqi100/SentinelLook](https://github.com/saqi100/SentinelLook).

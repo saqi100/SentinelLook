@@ -27,7 +27,7 @@ Compliance checks produce indicative signals only. You must not represent Sentin
 You are solely responsible for ensuring your use is lawful and authorized. You agree to indemnify and hold us harmless against any claims, losses, or penalties arising from your unauthorized or unlawful use of the service.
 
 ## 6. Reporting and enforcement
-To report misuse, contact **abuse@[yourdomain]**. We may investigate suspected violations and, at our discretion, throttle, suspend, or terminate access. Where required by law, we may preserve and disclose relevant information to competent authorities.
+To report misuse, contact the maintainer via [github.com/saqi100/SentinelLook](https://github.com/saqi100/SentinelLook). We may investigate suspected violations and, at our discretion, throttle, suspend, or terminate access. Where required by law, we may preserve and disclose relevant information to competent authorities.
 
 ## 7. Changes
 We may update this AUP to address new risks and will post changes here.
