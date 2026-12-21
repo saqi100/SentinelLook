@@ -1,4 +1,4 @@
-# data-shield-mvp
+# SentinelLook
 
 Website vulnerability + **exploited-in-the-wild** + data-protection signal scanner.
 
