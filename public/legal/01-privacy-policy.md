@@ -28,7 +28,7 @@ We do not use pre-ticked boxes. Consent for optional processing is separate from
 ## 4. Retention and automatic deletion
 We minimise what we keep and enforce deletion automatically via scheduled jobs:
 - **Uploaded files for scanning:** deleted immediately after the scan completes — maximum 24 hours.
-- **Scan reports:** retained 30 days by default, then automatically purged. You may delete them sooner from your account.
+- **Scan reports:** not stored on our servers by default — results are returned to your browser only. If you opt in to monitoring, we keep a summary scan history for as long as monitoring is active. You may delete it from your account at any time.
 - **Account and security logs:** retained only as long as necessary for the service and to meet legal obligations, then deleted.
 
 We display retention/deletion status in the product where practical.
