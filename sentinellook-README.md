@@ -52,10 +52,6 @@ docker run -p 3000:3000 sentinellook
 In the UI, tick the authorization box, enter a URL, and **Run scan**. If outbound calls to OSV/CISA
 are blocked on your network, **Load sample result** shows the full report UI offline.
 
-> Note: this project was written to run on Node 18+ but was not executed in the environment it was
-> generated in. If you hit an issue on first run, it'll almost certainly be a missing `npm install`
-> or a Node version below 18.
-
 ## What it checks
 
 - **TLS** — issuer, protocol, expiry (server-side certificate inspection).
@@ -75,8 +71,8 @@ are blocked on your network, **Load sample result** shows the full report UI off
   UI checkbox and the Acceptable Use Policy.
 - **SSRF protection** — private, loopback, link-local and reserved IPs are refused, re-checked on
   every redirect, so the scanner can't be turned against internal infra or `169.254.169.254`.
-- **No persistence** — scan results are returned and not stored server-side (retention = none in this
-  MVP). The UI shows a 24h auto-delete countdown to model the production policy.
+- **Not stored by default** — scan results are returned and not stored server-side. Scan history is
+  kept only if you opt in to monitoring. The UI shows a 24h auto-delete countdown to model the production policy.
 - **Rate limiting** — naive 10 scans/min per IP (replace with Redis in production).
 
 ## Limitations (be honest with users)

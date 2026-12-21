@@ -21,7 +21,7 @@
 <body>
   <p><a href="/">&larr; SentinelLook</a></p>
   <h1>SentinelLook API <span class="pill">v1</span></h1>
-  <p class="muted">Passive website security &amp; posture scanning over HTTP. Read-only. Stateless — scan results are never persisted server-side.</p>
+  <p class="muted">Passive website security &amp; posture scanning over HTTP. Read-only. Scan results are not stored server-side by default; scan history is kept only for opt-in monitoring.</p>
 
   <div class="note" style="margin-top:18px"><strong>CI/CD-friendly.</strong> Point your pipeline at <code>/api/v1/scan</code> and gate builds on <code>posture.grade</code> / <code>posture.score</code>. Returns headers, cookies, TLS, CVEs (with CISA-KEV flags), email auth, and compliance signals in one call.</div>
 
